@@ -23,10 +23,10 @@ The core mission of `gauss` is to decouple **interactive credential presentation
      - Emits successful claims (`SuccessfulClaims()`).
    - Adding a new authentication factor (e.g. Magic Links, Biometrics, Recovery Codes) MUST be done by creating a new `AuthStep` implementation or registering via `BasicDecider.RegisterCustomStep`.
 
-3. **RFC 8176 AMR Fidelity**:
-   - Steps that verify authentication factors MUST output authoritative IANA-registered Authentication Method Reference (AMR) values (`gauss.AMRPwd`, `gauss.AMRMfa`, `gauss.AMROtp`, `gauss.AMRUser`, `gauss.AMRHwk`).
+3. **RFC 8176 AMR Fidelity via `gorfc`**:
+   - Steps that verify authentication factors MUST output authoritative IANA-registered Authentication Method Reference (AMR) values from `github.com/davfer/gorfc/rfc8176` (`rfc8176.AMRPwd`, `rfc8176.AMRMfa`, `rfc8176.AMROtp`, `rfc8176.AMRUser`, `rfc8176.AMRHwk`) under the `rfc7519.ClaimAmr` (`"amr"`) claim key.
    - AMR claims MUST ALWAYS be arrays of strings (`[]string`).
-   - `IdentInfo.AddClaim("amr", ...)` MUST merge factors without duplicates and preserve previously satisfied factors across the authentication journey.
+   - `IdentInfo.AddClaim(rfc7519.ClaimAmr, ...)` MUST merge factors without duplicates and preserve previously satisfied factors across the authentication journey.
 
 4. **Thread-Safe Session Lifecycle**:
    - The `Gauss` orchestrator guards internal session state using `sync.RWMutex`.
@@ -43,10 +43,9 @@ gauss/
 ├── decider.go        # BasicDecider: 4-phase adaptive progression engine & custom step registry
 ├── steps_base.go     # BaseStep: Embeddable foundation for custom AuthStep implementations
 ├── step_username.go  # StepNameUsername: Identifier collection & normalization
-├── step_password.go  # StepNamePassword: Password verification with gauss.AMRPwd
-├── step_twofa.go     # StepName2FA: TOTP/OTP verification with gauss.AMRMfa & AMROtp
+├── step_password.go  # StepNamePassword: Password verification with rfc8176.AMRPwd
+├── step_twofa.go     # StepName2FA: TOTP/OTP verification with rfc8176.AMRMfa & rfc8176.AMROtp
 ├── step_webauthn.go  # StepNameWebAuthn: FIDO2/Passkey authentication & optional pairing
-├── amr.go            # RFC 8176 Authentication Method Reference (AMR) constants
 ├── proto.go          # Re-exports of gRPC / Protocol Buffer message types
 ├── external.proto    # Authoritative protobuf definition for cross-service authentication
 └── api/proto/        # protoc-generated Go bindings for external gRPC transport
@@ -60,9 +59,9 @@ gauss/
    - Create `step_<name>.go`.
    - Embed `BaseStep` for state management, status tracking, and claim emission.
    - Implement `Submit(ctx context.Context, ident IdentInfo, input map[string]any) error`.
-   - On success, call `s.SetStatus(FulfilledStatus())` and emit AMR using `gauss` RFC 8176 constants:
+   - On success, call `s.SetStatus(FulfilledStatus())` and emit AMR using `gorfc/rfc7519` and `gorfc/rfc8176` constants:
      ```go
-     s.SetClaim("amr", []string{AMRPwd})
+     s.SetClaim(rfc7519.ClaimAmr, []string{rfc8176.AMR<Value>})
      ```
 
 2. **Decider Integration**:

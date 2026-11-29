@@ -3,6 +3,9 @@ package gauss
 import (
 	"context"
 	"errors"
+
+	"github.com/davfer/gorfc/rfc7519"
+	"github.com/davfer/gorfc/rfc8176"
 )
 
 const StepNamePassword = "Password"
@@ -77,7 +80,7 @@ func (s *PasswordStep) Submit(ctx context.Context, ident IdentInfo, input map[st
 	}
 
 	s.SetClaim("pwd_verified", true)
-	s.SetClaim("amr", []string{AMRPwd})
+	s.SetClaim(rfc7519.ClaimAmr, []string{rfc8176.AMRPwd})
 	s.SetStatus(FulfilledStatus())
 	return nil
 }

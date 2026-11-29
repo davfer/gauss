@@ -7,6 +7,8 @@ import (
 
 	proto "github.com/davfer/gauss/api/proto"
 	"github.com/davfer/gauss/internal/engine"
+	"github.com/davfer/gorfc/rfc8259"
+	"github.com/davfer/gorfc/rfc9110"
 )
 
 // Ensure Handler satisfies proto.ExternalProviderServer at compile-time.
@@ -132,7 +134,7 @@ func HTTPHandler(srv proto.ExternalProviderServer) http.Handler {
 }
 
 func writeJSON(w http.ResponseWriter, status int, data any) {
-	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set(rfc9110.HeaderContentType, rfc8259.MediaTypeJSON)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(data)
 }

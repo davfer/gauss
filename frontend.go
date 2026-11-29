@@ -3,6 +3,8 @@ package gauss
 import (
 	"context"
 	"fmt"
+
+	"github.com/davfer/gorfc/rfc7519"
 )
 
 // GAUSS: Generic Authentication Simple Service
@@ -138,8 +140,8 @@ func (info IdentInfo) AddClaim(key string, value any) IdentInfo {
 	for k, v := range info.Claims {
 		newClaims[k] = v
 	}
-	if key == "amr" {
-		newClaims[key] = mergeAMR(info.Claims["amr"], value)
+	if key == rfc7519.ClaimAmr {
+		newClaims[key] = mergeAMR(info.Claims[rfc7519.ClaimAmr], value)
 	} else {
 		newClaims[key] = value
 	}

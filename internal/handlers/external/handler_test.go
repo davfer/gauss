@@ -13,6 +13,8 @@ import (
 	"github.com/davfer/gauss/internal/engine"
 	"github.com/davfer/gauss/internal/handlers/external"
 	"github.com/davfer/gauss/internal/store"
+	"github.com/davfer/gorfc/rfc8259"
+	"github.com/davfer/gorfc/rfc9110"
 )
 
 func setupTestHandler() *external.Handler {
@@ -93,7 +95,7 @@ func TestHTTPHandlerBridge(t *testing.T) {
 	// 2. POST /v1/init
 	initReq, _ := json.Marshal(map[string]any{"client_id": "test_client"})
 	req = httptest.NewRequest(http.MethodPost, "/v1/init", bytes.NewReader(initReq))
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(rfc9110.HeaderContentType, rfc8259.MediaTypeJSON)
 	rec = httptest.NewRecorder()
 	httpHandler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {

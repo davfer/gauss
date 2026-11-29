@@ -26,7 +26,7 @@ Designed to strictly decouple **interactive credential collection and verificati
 
 - **Strict IdP & Protocol Decoupling**: Decouples *what credentials to collect* from *how they are evaluated* and *which challenge step to present next*.
 - **4-Phase Adaptive Decision Engine**: Built-in `BasicDecider` supporting identifier discovery (`login_hint` aware), primary credential verification, conditional MFA/2FA enforcement, and optional post-authentication passkey enrollment.
-- **RFC 8176 AMR Fidelity**: Automatic, lossless accumulation of IANA-registered Authentication Method Reference (`amr`) values (`pwd`, `mfa`, `otp`, `user`, `hwk`, `swk`, `face`, `fpt`, `pin`) across multi-factor journeys.
+- **RFC 8176 AMR Fidelity via `gorfc`**: Automatic, lossless accumulation of IANA-registered Authentication Method Reference (`rfc7519.ClaimAmr`) values (`rfc8176.AMRPwd`, `rfc8176.AMRMfa`, `rfc8176.AMROtp`, `rfc8176.AMRUser`, `rfc8176.AMRHwk`, etc.) powered by [`github.com/davfer/gorfc`](https://github.com/davfer/gorfc).
 - **Open-Closed Step Extensibility**: Plug in custom verifiers (`UserLookup`, `PasswordVerifier`, `TwoFAVerifier`, `WebAuthnVerifier`) or register entirely new authentication factors (e.g., Magic Links, Biometrics, Recovery Codes) via `RegisterCustomStep`.
 - **Multi-Channel Frontend Transport Hints**: Each step declares its expected submission transport (`api`, `http_post`, `form_post`, `websocket`) so SSR and SPA frontends know how to render and submit challenges.
 - **In-Process & Out-of-Process Ready**: Embed directly in Go applications via the thread-safe `Gauss` orchestrator or expose across microservices via gRPC (`ExternalProvider`) and REST/JSON bridges.
@@ -72,12 +72,12 @@ Designed to strictly decouple **interactive credential collection and verificati
 
 ## 📋 Built-In Authentication Steps & RFC 8176 AMR Matrix
 
-| Step | Name Constant | Accepted Input Keys | Emitted Claims | RFC 8176 `amr` Values |
+| Step | Name Constant | Accepted Input Keys | Emitted Claims | RFC 8176 `amr` Values (`gorfc/rfc8176`) |
 |---|---|---|---|---|
 | **Username** | `StepNameUsername` (`"Username"`) | `username`, `user`, `identifier` | `username: <string>` | — *(Identification only)* |
-| **Password** | `StepNamePassword` (`"Password"`) | `password`, `pass` | `pwd_verified: true` | `["pwd"]` |
-| **2FA / TOTP** | `StepName2FA` (`"2FA"`) | `code`, `otp`, `totp` | `2fa_verified: true` | `["mfa", "otp"]` |
-| **WebAuthn** *(Auth)* | `StepNameWebAuthn` (`"WebAuthn"`) | `assertion`, `passkey`, `credential` | `webauthn_verified: true` | `["user", "hwk"]` |
+| **Password** | `StepNamePassword` (`"Password"`) | `password`, `pass` | `pwd_verified: true` | `[rfc8176.AMRPwd]` (`["pwd"]`) |
+| **2FA / TOTP** | `StepName2FA` (`"2FA"`) | `code`, `otp`, `totp` | `2fa_verified: true` | `[rfc8176.AMRMfa, rfc8176.AMROtp]` (`["mfa", "otp"]`) |
+| **WebAuthn** *(Auth)* | `StepNameWebAuthn` (`"WebAuthn"`) | `assertion`, `passkey`, `credential` | `webauthn_verified: true` | `[rfc8176.AMRUser, rfc8176.AMRHwk]` (`["user", "hwk"]`) |
 | **WebAuthn** *(Pairing)* | `StepNameWebAuthn` (`"WebAuthn"`) | `assertion`, `skip: true` *(if optional)* | `webauthn_paired: true` | — *(Post-auth enrollment)* |
 
 ---
@@ -91,10 +91,9 @@ gauss/
 ├── decider.go        # BasicDecider: 4-phase adaptive progression engine & custom step registry
 ├── steps_base.go     # BaseStep: Embeddable thread-safe foundation for AuthStep implementations
 ├── step_username.go  # StepNameUsername: Identifier collection, normalization & UserLookup
-├── step_password.go  # StepNamePassword: Password verification with gauss.AMRPwd
-├── step_twofa.go     # StepName2FA: TOTP/OTP verification with gauss.AMRMfa & gauss.AMROtp
+├── step_password.go  # StepNamePassword: Password verification with rfc8176.AMRPwd
+├── step_twofa.go     # StepName2FA: TOTP/OTP verification with rfc8176.AMRMfa & rfc8176.AMROtp
 ├── step_webauthn.go  # StepNameWebAuthn: FIDO2/Passkey authentication & optional pairing
-├── amr.go            # RFC 8176 Authentication Method Reference (AMR) constants
 ├── proto.go          # Re-exports of gRPC / Protocol Buffer message types
 ├── external.proto    # Authoritative protobuf definition for cross-service authentication
 ├── api/proto/        # protoc-generated Go & gRPC bindings for ExternalProvider
@@ -202,6 +201,8 @@ import (
 	"errors"
 
 	"github.com/davfer/gauss"
+	"github.com/davfer/gorfc/rfc7519"
+	"github.com/davfer/gorfc/rfc8176"
 )
 
 const StepNameMagicLink = "MagicLink"
@@ -224,7 +225,7 @@ func (s *MagicLinkStep) Submit(ctx context.Context, ident gauss.IdentInfo, input
 		return err
 	}
 	s.SetClaim("magic_link_verified", true)
-	s.SetClaim("amr", []string{gauss.AMROtp})
+	s.SetClaim(rfc7519.ClaimAmr, []string{rfc8176.AMROtp})
 	s.SetStatus(gauss.FulfilledStatus())
 	return nil
 }

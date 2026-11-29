@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/davfer/gauss"
+	"github.com/davfer/gorfc/rfc7519"
+	"github.com/davfer/gorfc/rfc8176"
 )
 
 func TestGauss_FullLifecycle(t *testing.T) {
@@ -81,8 +83,8 @@ func TestGauss_FullLifecycle(t *testing.T) {
 	if identity.Subject != "dave@example.com" {
 		t.Errorf("expected identity.Subject 'dave@example.com', got %q", identity.Subject)
 	}
-	if len(identity.AMR) != 1 || identity.AMR[0] != "pwd" {
-		t.Errorf("expected AMR ['pwd'], got %v", identity.AMR)
+	if len(identity.AMR) != 1 || identity.AMR[0] != rfc8176.AMRPwd {
+		t.Errorf("expected AMR [%q], got %v", rfc8176.AMRPwd, identity.AMR)
 	}
 }
 
@@ -95,9 +97,9 @@ func TestGauss_StepSuccessfulClaims_AMR(t *testing.T) {
 	if err := pwdStep.Submit(ctx, ident, map[string]any{"password": "valid"}); err != nil {
 		t.Fatalf("Password submit failed: %v", err)
 	}
-	pwdAMR, ok := pwdStep.SuccessfulClaims()["amr"].([]string)
-	if !ok || len(pwdAMR) != 1 || pwdAMR[0] != "pwd" {
-		t.Errorf("expected Password SuccessfulClaims['amr'] to be ['pwd'], got %v", pwdStep.SuccessfulClaims()["amr"])
+	pwdAMR, ok := pwdStep.SuccessfulClaims()[rfc7519.ClaimAmr].([]string)
+	if !ok || len(pwdAMR) != 1 || pwdAMR[0] != rfc8176.AMRPwd {
+		t.Errorf("expected Password SuccessfulClaims['amr'] to be [%q], got %v", rfc8176.AMRPwd, pwdStep.SuccessfulClaims()[rfc7519.ClaimAmr])
 	}
 
 	// 2. 2FA Step
@@ -105,9 +107,9 @@ func TestGauss_StepSuccessfulClaims_AMR(t *testing.T) {
 	if err := twoFAStep.Submit(ctx, ident, map[string]any{"code": "123456"}); err != nil {
 		t.Fatalf("2FA submit failed: %v", err)
 	}
-	twoFAAMR, ok := twoFAStep.SuccessfulClaims()["amr"].([]string)
-	if !ok || len(twoFAAMR) != 2 || twoFAAMR[0] != "mfa" || twoFAAMR[1] != "otp" {
-		t.Errorf("expected 2FA SuccessfulClaims['amr'] to be ['mfa', 'otp'], got %v", twoFAStep.SuccessfulClaims()["amr"])
+	twoFAAMR, ok := twoFAStep.SuccessfulClaims()[rfc7519.ClaimAmr].([]string)
+	if !ok || len(twoFAAMR) != 2 || twoFAAMR[0] != rfc8176.AMRMfa || twoFAAMR[1] != rfc8176.AMROtp {
+		t.Errorf("expected 2FA SuccessfulClaims['amr'] to be [%q, %q], got %v", rfc8176.AMRMfa, rfc8176.AMROtp, twoFAStep.SuccessfulClaims()[rfc7519.ClaimAmr])
 	}
 
 	// 3. WebAuthn Step
@@ -115,9 +117,9 @@ func TestGauss_StepSuccessfulClaims_AMR(t *testing.T) {
 	if err := webAuthnStep.Submit(ctx, ident, map[string]any{"assertion": map[string]any{"id": "c1"}}); err != nil {
 		t.Fatalf("WebAuthn submit failed: %v", err)
 	}
-	waAMR, ok := webAuthnStep.SuccessfulClaims()["amr"].([]string)
-	if !ok || len(waAMR) != 2 || waAMR[0] != "user" || waAMR[1] != "hwk" {
-		t.Errorf("expected WebAuthn SuccessfulClaims['amr'] to be ['user', 'hwk'], got %v", webAuthnStep.SuccessfulClaims()["amr"])
+	waAMR, ok := webAuthnStep.SuccessfulClaims()[rfc7519.ClaimAmr].([]string)
+	if !ok || len(waAMR) != 2 || waAMR[0] != rfc8176.AMRUser || waAMR[1] != rfc8176.AMRHwk {
+		t.Errorf("expected WebAuthn SuccessfulClaims['amr'] to be [%q, %q], got %v", rfc8176.AMRUser, rfc8176.AMRHwk, webAuthnStep.SuccessfulClaims()[rfc7519.ClaimAmr])
 	}
 }
 
@@ -151,9 +153,9 @@ func TestGauss_MultiFactor_AMR_Accumulation(t *testing.T) {
 	}
 
 	// Check AMR after password step
-	amrAfterPass, ok := ident.Claims["amr"].([]string)
-	if !ok || len(amrAfterPass) != 1 || amrAfterPass[0] != "pwd" {
-		t.Errorf("expected amr ['pwd'] after password, got %v", ident.Claims["amr"])
+	amrAfterPass, ok := ident.Claims[rfc7519.ClaimAmr].([]string)
+	if !ok || len(amrAfterPass) != 1 || amrAfterPass[0] != rfc8176.AMRPwd {
+		t.Errorf("expected amr [%q] after password, got %v", rfc8176.AMRPwd, ident.Claims[rfc7519.ClaimAmr])
 	}
 
 	// Submit 2FA
@@ -166,11 +168,11 @@ func TestGauss_MultiFactor_AMR_Accumulation(t *testing.T) {
 	}
 
 	// Check AMR after 2FA step (must accumulate and not overwrite!)
-	amrAfter2FA, ok := ident.Claims["amr"].([]string)
+	amrAfter2FA, ok := ident.Claims[rfc7519.ClaimAmr].([]string)
 	if !ok {
-		t.Fatalf("expected []string for amr claim, got %T: %v", ident.Claims["amr"], ident.Claims["amr"])
+		t.Fatalf("expected []string for amr claim, got %T: %v", ident.Claims[rfc7519.ClaimAmr], ident.Claims[rfc7519.ClaimAmr])
 	}
-	expectedAMR := []string{"pwd", "mfa", "otp"}
+	expectedAMR := []string{rfc8176.AMRPwd, rfc8176.AMRMfa, rfc8176.AMROtp}
 	if len(amrAfter2FA) != len(expectedAMR) {
 		t.Fatalf("expected AMR length %d, got %d: %v", len(expectedAMR), len(amrAfter2FA), amrAfter2FA)
 	}
@@ -185,8 +187,8 @@ func TestGauss_MultiFactor_AMR_Accumulation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveIdentity failed: %v", err)
 	}
-	if len(resolved.AMR) != 3 || resolved.AMR[0] != "pwd" || resolved.AMR[1] != "mfa" || resolved.AMR[2] != "otp" {
-		t.Errorf("expected resolved.AMR ['pwd', 'mfa', 'otp'], got %v", resolved.AMR)
+	if len(resolved.AMR) != 3 || resolved.AMR[0] != rfc8176.AMRPwd || resolved.AMR[1] != rfc8176.AMRMfa || resolved.AMR[2] != rfc8176.AMROtp {
+		t.Errorf("expected resolved.AMR %v, got %v", expectedAMR, resolved.AMR)
 	}
 }
 

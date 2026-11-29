@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+
+	"github.com/davfer/gorfc/rfc7519"
 )
 
 var (
@@ -160,7 +162,7 @@ func (g *Gauss) ResolveIdentity(ctx context.Context, identID string) (*Identity,
 	}
 
 	var amr []string
-	switch a := sess.IdentInfo.Claims["amr"].(type) {
+	switch a := sess.IdentInfo.Claims[rfc7519.ClaimAmr].(type) {
 	case []string:
 		amr = a
 	case []any:

@@ -3,6 +3,9 @@ package gauss
 import (
 	"context"
 	"errors"
+
+	"github.com/davfer/gorfc/rfc7519"
+	"github.com/davfer/gorfc/rfc8176"
 )
 
 const StepNameWebAuthn = "WebAuthn"
@@ -114,7 +117,7 @@ func (s *WebAuthnStep) Submit(ctx context.Context, ident IdentInfo, input map[st
 		s.SetClaim("webauthn_paired", true)
 	} else {
 		s.SetClaim("webauthn_verified", true)
-		s.SetClaim("amr", []string{AMRUser, AMRHwk})
+		s.SetClaim(rfc7519.ClaimAmr, []string{rfc8176.AMRUser, rfc8176.AMRHwk})
 	}
 
 	s.SetStatus(FulfilledStatus())

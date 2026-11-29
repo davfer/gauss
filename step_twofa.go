@@ -3,6 +3,9 @@ package gauss
 import (
 	"context"
 	"errors"
+
+	"github.com/davfer/gorfc/rfc7519"
+	"github.com/davfer/gorfc/rfc8176"
 )
 
 const StepName2FA = "2FA"
@@ -76,7 +79,7 @@ func (s *TwoFAStep) Submit(ctx context.Context, ident IdentInfo, input map[strin
 	}
 
 	s.SetClaim("2fa_verified", true)
-	s.SetClaim("amr", []string{AMRMfa, AMROtp})
+	s.SetClaim(rfc7519.ClaimAmr, []string{rfc8176.AMRMfa, rfc8176.AMROtp})
 	s.SetStatus(FulfilledStatus())
 	return nil
 }

@@ -8,7 +8,7 @@ require (
 	github.com/davfer/crudo v0.1.0
 	github.com/davfer/gauss v0.0.0-00010101000000-000000000000
 	github.com/davfer/go-specification v0.0.4
-	github.com/davfer/gorfc v0.0.0-00010101000000-000000000000
+	github.com/davfer/gorfc v1.2.0
 	github.com/getkin/kin-openapi v0.149.0
 	github.com/oapi-codegen/runtime v1.7.0
 	github.com/spf13/viper v1.21.0

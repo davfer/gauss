@@ -11,6 +11,7 @@ import (
 	"github.com/davfer/gauss"
 	"github.com/davfer/gauss/internal/config"
 	"github.com/davfer/gauss/internal/store"
+	"github.com/davfer/gorfc/rfc6749"
 )
 
 // AuthEngine implements the business logic for authentication flow decision and challenge progression.
@@ -386,7 +387,7 @@ func (e *AuthEngine) Resume(ctx context.Context, req *gauss.ResumeRequest) (*gau
 func (e *AuthEngine) Cancel(ctx context.Context, req *gauss.CancelRequest) (*gauss.CancelResult, error) {
 	_ = e.store.Delete(ctx, req.IdentId)
 	return &gauss.CancelResult{
-		RedirectTo: "https://example.com/oauth/callback?error=access_denied&error_description=user_cancelled",
+		RedirectTo: fmt.Sprintf("https://example.com/oauth/callback?error=%s&error_description=user_cancelled", rfc6749.ErrAccessDenied),
 	}, nil
 }
 
