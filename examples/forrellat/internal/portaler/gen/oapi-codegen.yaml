@@ -1,0 +1,6 @@
+package: gen
+generate:
+  - types
+  - std-http
+  - spec
+output: internal/portaler/gen/api.gen.go

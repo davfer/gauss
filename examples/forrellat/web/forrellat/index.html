@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" class="h-full bg-slate-950 text-slate-100 antialiased selection:bg-indigo-500 selection:text-white">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>gorfc Identity — Secure Sign-In</title>
+    <meta name="description" content="Modular, spec-compliant OAuth 2.0 and OpenID Connect Single Page Application Login Provider built with Vue 3 SSR, TanStack Query, and Tailwind CSS." />
+
+    <!-- Security: Injected by the TypeScript BFF SSR engine -->
+    <meta name="csrf-token" content="{{ .CSRFToken }}" />
+    <meta name="csrf-header" content="X-CSRF-Token" />
+
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  </head>
+  <body class="h-full bg-slate-950 font-sans text-slate-100 overflow-x-hidden">
+    <!-- SSR / BFF Initial Bootstrap Data Container (Safe JSON, not executed as JS) -->
+    <script id="__BFF_BOOTSTRAP__" type="application/json">
+      {{ .BffBootstrapJSON }}
+    </script>
+
+    <div id="app" class="min-h-full flex flex-col"><!--ssr-outlet--></div>
+    <script type="module" src="/src/entry-client.ts"></script>
+  </body>
+</html>

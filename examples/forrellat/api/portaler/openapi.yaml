@@ -1,0 +1,645 @@
+openapi: 3.0.3
+info:
+  title: Portaler Admin API
+  description: Administrative management API for Forrellat OpenID Connect Identity Provider.
+  version: 1.0.0
+servers:
+  - url: /api/v1
+    description: Portaler API Base URL
+paths:
+  /stats:
+    get:
+      summary: Get system overview statistics
+      operationId: getStats
+      responses:
+        '200':
+          description: System statistics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatsResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+
+  /users:
+    get:
+      summary: List all interactive users
+      operationId: listUsers
+      responses:
+        '200':
+          description: List of users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/UserResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+    post:
+      summary: Create a new user
+      operationId: createUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserRequest'
+      responses:
+        '201':
+          description: User created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+
+  /users/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: User identifier (ID)
+        schema:
+          type: string
+    get:
+      summary: Get user by ID
+      operationId: getUser
+      responses:
+        '200':
+          description: User found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+    put:
+      summary: Update user
+      operationId: updateUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses:
+        '200':
+          description: User updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+    delete:
+      summary: Delete user
+      operationId: deleteUser
+      responses:
+        '204':
+          description: User deleted successfully
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+
+  /clients:
+    get:
+      summary: List all OAuth 2.0 / OIDC clients
+      operationId: listClients
+      responses:
+        '200':
+          description: List of clients
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ClientResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+    post:
+      summary: Register a new client
+      operationId: createClient
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateClientRequest'
+      responses:
+        '201':
+          description: Client registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientResponse'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+
+  /clients/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Client identifier
+        schema:
+          type: string
+    get:
+      summary: Get client by ID
+      operationId: getClient
+      responses:
+        '200':
+          description: Client details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientResponse'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+    put:
+      summary: Update client
+      operationId: updateClient
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateClientRequest'
+      responses:
+        '200':
+          description: Client updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClientResponse'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+    delete:
+      summary: Delete client
+      operationId: deleteClient
+      responses:
+        '204':
+          description: Client deleted successfully
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+
+  /service-users:
+    get:
+      summary: List all service users (machine-to-machine)
+      operationId: listServiceUsers
+      responses:
+        '200':
+          description: List of service users
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ServiceUserResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+    post:
+      summary: Create a new service user
+      operationId: createServiceUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateServiceUserRequest'
+      responses:
+        '201':
+          description: Service user created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceUserResponse'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+
+  /service-users/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Service User identifier
+        schema:
+          type: string
+    get:
+      summary: Get service user by ID
+      operationId: getServiceUser
+      responses:
+        '200':
+          description: Service user details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceUserResponse'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+    put:
+      summary: Update service user
+      operationId: updateServiceUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateServiceUserRequest'
+      responses:
+        '200':
+          description: Service user updated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceUserResponse'
+        '400':
+          $ref: '#/components/responses/ErrorResponse'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+    delete:
+      summary: Delete service user
+      operationId: deleteServiceUser
+      responses:
+        '204':
+          description: Service user deleted successfully
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+
+  /sessions:
+    get:
+      summary: List all active user authentication sessions
+      operationId: listSessions
+      responses:
+        '200':
+          description: List of active sessions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SessionResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+
+  /sessions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Session ID
+        schema:
+          type: string
+    get:
+      summary: Get session details by ID
+      operationId: getSession
+      responses:
+        '200':
+          description: Session details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+    delete:
+      summary: Terminate/revoke session
+      operationId: deleteSession
+      responses:
+        '204':
+          description: Session revoked successfully
+        '404':
+          $ref: '#/components/responses/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/ErrorResponse'
+
+components:
+  schemas:
+    StatsResponse:
+      type: object
+      properties:
+        users_count:
+          type: integer
+        clients_count:
+          type: integer
+        service_users_count:
+          type: integer
+        sessions_count:
+          type: integer
+      required:
+        - users_count
+        - clients_count
+        - service_users_count
+        - sessions_count
+
+    UserResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        username:
+          type: string
+        name:
+          type: string
+        given_name:
+          type: string
+        family_name:
+          type: string
+        status:
+          type: string
+          enum: [active, suspended, pending]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - email
+        - username
+        - status
+
+    CreateUserRequest:
+      type: object
+      properties:
+        email:
+          type: string
+        username:
+          type: string
+        name:
+          type: string
+        given_name:
+          type: string
+        family_name:
+          type: string
+        password:
+          type: string
+        status:
+          type: string
+          enum: [active, suspended, pending]
+          default: active
+      required:
+        - email
+        - username
+        - password
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        email:
+          type: string
+        username:
+          type: string
+        name:
+          type: string
+        given_name:
+          type: string
+        family_name:
+          type: string
+        password:
+          type: string
+        status:
+          type: string
+          enum: [active, suspended, pending]
+
+    ClientResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        client_id:
+          type: string
+        client_name:
+          type: string
+        redirect_uris:
+          type: array
+          items:
+            type: string
+        grant_types:
+          type: array
+          items:
+            type: string
+        response_types:
+          type: array
+          items:
+            type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        pkce_required:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - client_id
+        - client_name
+        - redirect_uris
+        - grant_types
+        - response_types
+
+    CreateClientRequest:
+      type: object
+      properties:
+        client_id:
+          type: string
+        client_secret:
+          type: string
+        client_name:
+          type: string
+        redirect_uris:
+          type: array
+          items:
+            type: string
+        grant_types:
+          type: array
+          items:
+            type: string
+        response_types:
+          type: array
+          items:
+            type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        pkce_required:
+          type: boolean
+          default: true
+      required:
+        - client_id
+        - client_name
+        - redirect_uris
+        - grant_types
+
+    UpdateClientRequest:
+      type: object
+      properties:
+        client_name:
+          type: string
+        client_secret:
+          type: string
+        redirect_uris:
+          type: array
+          items:
+            type: string
+        grant_types:
+          type: array
+          items:
+            type: string
+        response_types:
+          type: array
+          items:
+            type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        pkce_required:
+          type: boolean
+
+    ServiceUserResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        service_name:
+          type: string
+        client_id:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [active, disabled]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+        - id
+        - service_name
+        - client_id
+        - status
+
+    CreateServiceUserRequest:
+      type: object
+      properties:
+        service_name:
+          type: string
+        client_id:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [active, disabled]
+          default: active
+      required:
+        - service_name
+        - client_id
+
+    UpdateServiceUserRequest:
+      type: object
+      properties:
+        service_name:
+          type: string
+        client_id:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [active, disabled]
+
+    SessionResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        session_id:
+          type: string
+        subject:
+          type: string
+        client_id:
+          type: string
+        acr:
+          type: string
+        amr:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        last_activity:
+          type: string
+          format: date-time
+      required:
+        - id
+        - session_id
+        - subject
+        - client_id
+        - expires_at
+
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+      required:
+        - code
+        - message
+
+  responses:
+    ErrorResponse:
+      description: Error payload
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

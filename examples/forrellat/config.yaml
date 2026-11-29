@@ -1,0 +1,21 @@
+server:
+  port: 8080
+  issuer_uri: "http://localhost:8080"
+
+database:
+  uri: "mongodb://localhost:27017"
+  name: "forrellat_db"
+  timeout_seconds: 10
+
+auth:
+  session_lifetime_minutes: 1440 # 24 hours
+
+telemetry:
+  enabled: true
+  service_name: "forrellat-idp"
+  exporter: "stdout" # options: "stdout", "otlp", "none"
+  endpoint: "localhost:4317"
+  insecure: true
+
+portaler:
+  port: 8085

@@ -1,0 +1,101 @@
+syntax = "proto3";
+
+package gauss;
+
+option go_package = "github.com/davfer/gauss/api/proto;proto";
+
+// ExternalProvider represents the authoritative GAUSS Identity Provider interface
+// for proof-based authentication challenges and session lifecycles.
+service ExternalProvider {
+    // Init is called when a client accesses the login provider and no active flow/session exists yet.
+    rpc Init(InitRequest) returns (AuthResult) {}
+
+    // Authenticate is called to evaluate submitted proofs and determine the next step.
+    rpc Authenticate(ProofPayload) returns (AuthResult) {}
+
+    // Resume retrieves the current challenge state for an existing in-flight session.
+    rpc Resume(ResumeRequest) returns (AuthResult) {}
+
+    // Cancel aborts an in-flight authentication session and returns an error callback redirect.
+    rpc Cancel(CancelRequest) returns (CancelResult) {}
+}
+
+// InitRequest contains query parameters and context when initializing a new authentication flow.
+message InitRequest {
+    string flow_id = 1;
+    string client_id = 2;
+    string login_hint = 3;
+    string prompt = 4;
+    map<string, string> parameters = 5;
+}
+
+// ResumeRequest queries the current state of an active session using its identifier.
+message ResumeRequest {
+    string ident_id = 1;
+}
+
+// CancelRequest aborts the active session with an optional cancellation reason.
+message CancelRequest {
+    string ident_id = 1;
+    string reason = 2;
+}
+
+// CancelResult contains the target redirect URI after aborting authentication.
+message CancelResult {
+    string redirect_to = 1;
+}
+
+// Proof represents a single credential or assertion presented by the user.
+message Proof {
+    string proof_id = 1;
+    string type = 2;
+    string user = 3;
+    string pass = 4;
+    map<string, string> metadata = 5;
+}
+
+// RequiredProof represents a challenge that must still be satisfied by the user.
+message RequiredProof {
+    string proof_id = 1;
+    string type = 2;
+    string user = 3;
+    string description = 4;
+    map<string, string> options = 5;
+    // channel indicates the submission mechanism expected for this step:
+    // "api" (standard AJAX/fetch API submit), "http_post" (full-page POST / form submit), "websocket", etc.
+    string channel = 6;
+}
+
+// ClientInfo contains metadata about the OAuth 2.0 / OIDC client requesting access.
+message ClientInfo {
+    string client_id = 1;
+    string client_name = 2;
+    string logo_url = 3;
+    string policy_uri = 4;
+    string tos_uri = 5;
+    bool verified = 6;
+}
+
+// AuthError standardizes errors returned across the authentication engine.
+message AuthError {
+    string code = 1;
+    string message = 2;
+    map<string, string> details = 3;
+}
+
+// ProofPayload encapsulates one or more gathered proofs along with the session identifier.
+message ProofPayload {
+    string ident_id = 1;
+    repeated Proof proofs = 2;
+}
+
+// AuthResult is returned after evaluating a ProofPayload or InitRequest, indicating whether the
+// flow is complete, requires further proofs, or should redirect to an external realm.
+message AuthResult {
+    string ident_id = 1;
+    repeated RequiredProof required_proofs = 2;
+    string redirect_to = 3;
+    ClientInfo client = 4;
+    AuthError error = 5;
+    bool is_complete = 6;
+}

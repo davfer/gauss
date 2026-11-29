@@ -1,0 +1,83 @@
+package gauss
+
+import (
+	"context"
+	"errors"
+)
+
+const StepNamePassword = "Password"
+
+var (
+	ErrPasswordRequired = errors.New("password is required")
+	ErrInvalidPassword  = errors.New("invalid password")
+)
+
+// PasswordVerifier checks whether a password matches the user's secret.
+type PasswordVerifier interface {
+	VerifyPassword(ctx context.Context, username, password string) (bool, error)
+}
+
+// PasswordVerifierFunc allows a plain function to act as a PasswordVerifier.
+type PasswordVerifierFunc func(ctx context.Context, username, password string) (bool, error)
+
+func (f PasswordVerifierFunc) VerifyPassword(ctx context.Context, username, password string) (bool, error) {
+	return f(ctx, username, password)
+}
+
+// PasswordStep collects and validates the user's password.
+type PasswordStep struct {
+	BaseStep
+	verifier PasswordVerifier
+}
+
+// NewPasswordStep constructs a new PasswordStep requiring Username.
+func NewPasswordStep(verifier PasswordVerifier) *PasswordStep {
+	return &PasswordStep{
+		BaseStep: NewBaseStep(StepNamePassword, []string{StepNameUsername}, nil),
+		verifier: verifier,
+	}
+}
+
+// Submit evaluates the presented password.
+func (s *PasswordStep) Submit(ctx context.Context, ident IdentInfo, input map[string]any) error {
+	var password string
+	if v, ok := input["password"].(string); ok {
+		password = v
+	} else if v, ok := input["pass"].(string); ok {
+		password = v
+	}
+
+	if password == "" {
+		err := ErrPasswordRequired
+		s.SetStatus(FailedStatus(err))
+		return err
+	}
+
+	// Resolve username from ident context or input
+	user := ident.User
+	if user == "" {
+		if u, ok := ident.Claims["username"].(string); ok {
+			user = u
+		} else if u, ok := input["username"].(string); ok {
+			user = u
+		}
+	}
+
+	if s.verifier != nil {
+		valid, err := s.verifier.VerifyPassword(ctx, user, password)
+		if err != nil {
+			s.SetStatus(FailedStatus(err))
+			return err
+		}
+		if !valid {
+			err := ErrInvalidPassword
+			s.SetStatus(FailedStatus(err))
+			return err
+		}
+	}
+
+	s.SetClaim("pwd_verified", true)
+	s.SetClaim("amr", []string{AMRPwd})
+	s.SetStatus(FulfilledStatus())
+	return nil
+}

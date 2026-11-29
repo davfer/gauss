@@ -1,0 +1,38 @@
+{
+  "name": "forrellat-bff",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx server/index.ts",
+    "build:client": "vite build --outDir dist/client",
+    "build:server": "vite build --ssr src/entry-server.ts --outDir dist/server",
+    "build": "npm run build:client && npm run build:server",
+    "start": "NODE_ENV=production tsx server/index.ts"
+  },
+  "dependencies": {
+    "@lucide/vue": "^1.40.0",
+    "@tailwindcss/vite": "^4.3.3",
+    "@tanstack/vue-query": "^5.102.8",
+    "@vue/server-renderer": "^3.5.42",
+    "cookie-parser": "^1.4.7",
+    "express": "^5.2.1",
+    "lucide-vue-next": "^1.0.0",
+    "protobufjs": "^8.8.0",
+    "sirv": "^3.0.2",
+    "tailwindcss": "^4.3.3",
+    "vue": "^3.5.41"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.10",
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.13.3",
+    "@types/protobufjs": "^6.0.0",
+    "@vitejs/plugin-vue": "^6.0.8",
+    "@vue/tsconfig": "^0.9.1",
+    "tsx": "^4.23.13",
+    "typescript": "~6.0.2",
+    "vite": "^8.2.2",
+    "vue-tsc": "^3.3.11"
+  }
+}
