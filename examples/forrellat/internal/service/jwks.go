@@ -11,6 +11,7 @@ import (
 
 	"github.com/davfer/gorfc/jwks"
 	"github.com/davfer/gorfc/rfc7517"
+	"github.com/davfer/gorfc/rfc7518"
 )
 
 // JWKSKeyService manages cryptographic keys and provides public JWK sets conforming to RFC 7517.
@@ -52,13 +53,13 @@ func NewJWKSKeyServiceWithKey(privKey *rsa.PrivateKey, kid string) (*JWKSKeyServ
 	}
 
 	pubJWK.Kid = kid
-	pubJWK.Use = "sig"
-	pubJWK.Alg = "RS256"
+	pubJWK.Use = rfc7517.UseSig
+	pubJWK.Alg = rfc7518.AlgRS256
 
 	return &JWKSKeyService{
 		activeKey: privKey,
 		keyID:     kid,
-		alg:       "RS256",
+		alg:       rfc7518.AlgRS256,
 		publicJWK: pubJWK,
 	}, nil
 }

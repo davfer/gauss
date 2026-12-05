@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/davfer/gorfc/rfc6749"
 	"github.com/davfer/gorfc/rfc7519"
 	"github.com/davfer/gorfc/rfc8176"
 )
@@ -44,7 +45,7 @@ func NewPasswordStep(verifier PasswordVerifier) *PasswordStep {
 // Submit evaluates the presented password.
 func (s *PasswordStep) Submit(ctx context.Context, ident IdentInfo, input map[string]any) error {
 	var password string
-	if v, ok := input["password"].(string); ok {
+	if v, ok := input[rfc6749.ParamPassword].(string); ok {
 		password = v
 	} else if v, ok := input["pass"].(string); ok {
 		password = v
@@ -59,9 +60,9 @@ func (s *PasswordStep) Submit(ctx context.Context, ident IdentInfo, input map[st
 	// Resolve username from ident context or input
 	user := ident.User
 	if user == "" {
-		if u, ok := ident.Claims["username"].(string); ok {
+		if u, ok := ident.Claims[rfc6749.ParamUsername].(string); ok {
 			user = u
-		} else if u, ok := input["username"].(string); ok {
+		} else if u, ok := input[rfc6749.ParamUsername].(string); ok {
 			user = u
 		}
 	}

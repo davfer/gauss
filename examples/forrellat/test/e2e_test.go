@@ -3,6 +3,7 @@ package test
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,8 @@ import (
 	"github.com/davfer/gorfc/oidc"
 	"github.com/davfer/gorfc/oidc/identity"
 	"github.com/davfer/gorfc/rfc6749"
+	"github.com/davfer/gorfc/rfc7517"
+	"github.com/davfer/gorfc/rfc7519"
 
 	"github.com/davfer/forrellat/internal/domain"
 	"github.com/davfer/forrellat/internal/frontend"
@@ -173,8 +176,9 @@ func setupE2EEnvironment(t *testing.T) (*http.ServeMux, *mockClient) {
 	oidcServer := oidc.NewServer(oidcProvider)
 
 	mux := http.NewServeMux()
-	mux.Handle("/authorize", oidcServer)
-	mux.Handle("/token", oidcServer)
+	mux.Handle(oidc.AuthorizePath, oidcServer)
+	mux.Handle(oidc.TokenPath, oidcServer)
+	mux.Handle(oidc.JWKSPath, oidcServer)
 	mux.Handle("/login", frontendHandler)
 	mux.Handle("/login/", frontendHandler)
 	mux.Handle("/api/proof", frontendHandler)
@@ -343,15 +347,15 @@ func TestE2E_AuthorizationCodeFlow_WithGaussInteraction(t *testing.T) {
 
 	// Step 6: Client exchanges authorization code at /token
 	tokenForm := url.Values{
-		"grant_type":    {"authorization_code"},
-		"code":          {authCode},
-		"client_id":     {testClient.id},
-		"client_secret": {testClient.secret},
-		"redirect_uri":  {testClient.uris[0]},
+		rfc6749.ParamGrantType:    {rfc6749.GrantTypeAuthorizationCode},
+		rfc6749.ParamCode:         {authCode},
+		rfc6749.ParamClientID:     {testClient.id},
+		rfc6749.ParamClientSecret: {testClient.secret},
+		rfc6749.ParamRedirectURI:  {testClient.uris[0]},
 	}
 
-	req6 := httptest.NewRequest(http.MethodPost, "/token", strings.NewReader(tokenForm.Encode()))
-	req6.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req6 := httptest.NewRequest(http.MethodPost, oidc.TokenPath, strings.NewReader(tokenForm.Encode()))
+	req6.Header.Set(rfc6749.HeaderContentType, rfc6749.ContentTypeFormUrlEncoded)
 
 	rec6 := httptest.NewRecorder()
 	mux.ServeHTTP(rec6, req6)
@@ -367,10 +371,38 @@ func TestE2E_AuthorizationCodeFlow_WithGaussInteraction(t *testing.T) {
 		t.Fatalf("failed to decode token response: %v", err)
 	}
 
-	if tokenResp["access_token"] == nil || tokenResp["access_token"] == "" {
+	if tokenResp[rfc6749.ParamAccessToken] == nil || tokenResp[rfc6749.ParamAccessToken] == "" {
 		t.Error("expected non-empty access_token")
 	}
-	if tokenResp["token_type"] != "Bearer" {
-		t.Errorf("expected token_type 'Bearer', got %v", tokenResp["token_type"])
+	if tokenResp[rfc6749.ParamTokenType] != rfc6749.TokenTypeBearer {
+		t.Errorf("expected token_type %q, got %v", rfc6749.TokenTypeBearer, tokenResp[rfc6749.ParamTokenType])
+	}
+
+	// Step 7: Fetch JWKS and verify the signed ID Token using gorfc/rfc7517 & gorfc/rfc7519
+	if idTok, ok := tokenResp["id_token"].(string); ok && idTok != "" {
+		jwksReq := httptest.NewRequest(http.MethodGet, oidc.JWKSPath, nil)
+		jwksRec := httptest.NewRecorder()
+		mux.ServeHTTP(jwksRec, jwksReq)
+		if jwksRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 OK from %s, got %d", oidc.JWKSPath, jwksRec.Code)
+		}
+		var jwkSet rfc7517.JWKS
+		if err := json.NewDecoder(jwksRec.Body).Decode(&jwkSet); err != nil {
+			t.Fatalf("decode JWKS failed: %v", err)
+		}
+		_, claims, err := rfc7519.Verify(idTok, func(hdr rfc7519.Header) (crypto.PublicKey, error) {
+			for _, k := range jwkSet.Keys {
+				if k.Kid == hdr.Kid {
+					return k.PublicKey()
+				}
+			}
+			return nil, fmt.Errorf("key %q not found in JWKS", hdr.Kid)
+		})
+		if err != nil {
+			t.Fatalf("ID token signature verification failed: %v", err)
+		}
+		if claims[rfc7519.ClaimSub] != "alice_e2e@example.com" {
+			t.Errorf("expected ID token sub 'alice_e2e@example.com', got %v", claims[rfc7519.ClaimSub])
+		}
 	}
 }

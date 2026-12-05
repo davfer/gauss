@@ -387,7 +387,7 @@ func (e *AuthEngine) Resume(ctx context.Context, req *gauss.ResumeRequest) (*gau
 func (e *AuthEngine) Cancel(ctx context.Context, req *gauss.CancelRequest) (*gauss.CancelResult, error) {
 	_ = e.store.Delete(ctx, req.IdentId)
 	return &gauss.CancelResult{
-		RedirectTo: fmt.Sprintf("https://example.com/oauth/callback?error=%s&error_description=user_cancelled", rfc6749.ErrAccessDenied),
+		RedirectTo: fmt.Sprintf("https://example.com/oauth/callback?%s=%s&%s=user_cancelled", rfc6749.ParamError, rfc6749.ErrAccessDenied, rfc6749.ParamErrorDescription),
 	}, nil
 }
 

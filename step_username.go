@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/davfer/gorfc/rfc6749"
 )
 
 const StepNameUsername = "Username"
@@ -43,7 +45,7 @@ func NewUsernameStep(lookup UserLookup) *UsernameStep {
 // Submit evaluates the presented username or identifier.
 func (s *UsernameStep) Submit(ctx context.Context, ident IdentInfo, input map[string]any) error {
 	var user string
-	if v, ok := input["username"].(string); ok {
+	if v, ok := input[rfc6749.ParamUsername].(string); ok {
 		user = v
 	} else if v, ok := input["user"].(string); ok {
 		user = v

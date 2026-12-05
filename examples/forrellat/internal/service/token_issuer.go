@@ -2,13 +2,8 @@ package service
 
 import (
 	"context"
-	"crypto"
 	"crypto/rand"
-	"crypto/rsa"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -18,6 +13,7 @@ import (
 	"github.com/davfer/gorfc/oidc/identity"
 	"github.com/davfer/gorfc/oidc/idtoken"
 	"github.com/davfer/gorfc/rfc6749"
+	"github.com/davfer/gorfc/rfc7519"
 )
 
 var (
@@ -74,48 +70,43 @@ func (t *TokenIssuer) IssueIDToken(
 	kid := t.keyService.KeyID()
 
 	// 1. Build JOSE Header (RFC 7515 / RFC 7519)
-	header := map[string]string{
-		"typ": "JWT",
-		"alg": alg,
-		"kid": kid,
-	}
-
-	headerJSON, err := json.Marshal(header)
-	if err != nil {
-		return "", fmt.Errorf("failed to marshal JOSE header: %w", err)
+	header := rfc7519.Header{
+		Typ: rfc7519.HeaderTypJWT,
+		Alg: alg,
+		Kid: kid,
 	}
 
 	// 2. Build ID Token Claims (OIDC Core 1.0, Section 2)
 	claims := map[string]any{
-		"iss": t.issuerURI,
-		"sub": session.Subject(),
-		"aud": clientID,
-		"iat": now.Unix(),
-		"exp": now.Add(t.defaultExpiry).Unix(),
+		rfc7519.ClaimIss: t.issuerURI,
+		rfc7519.ClaimSub: session.Subject(),
+		rfc7519.ClaimAud: clientID,
+		rfc7519.ClaimIat: now.Unix(),
+		rfc7519.ClaimExp: now.Add(t.defaultExpiry).Unix(),
 	}
 
 	if nonce != "" {
-		claims["nonce"] = nonce
+		claims[rfc7519.ClaimNonce] = nonce
 	}
 
 	if authTime := identity.GetAuthTime(session); authTime > 0 {
-		claims["auth_time"] = authTime
+		claims[rfc7519.ClaimAuthTime] = authTime
 	}
 
 	if acr := identity.GetACR(session); acr != "" {
-		claims["acr"] = acr
+		claims[rfc7519.ClaimAcr] = acr
 	}
 
 	if amr := identity.GetAMR(session); len(amr) > 0 {
-		claims["amr"] = amr
+		claims[rfc7519.ClaimAmr] = amr
 	}
 
 	// Section 3.1.3.6: Access Token Hash (at_hash)
 	if accessToken != "" {
 		atHash, err := idtoken.ComputeHash(accessToken, alg)
 		if err == nil && atHash != "" {
-			claims["at_hash"] = atHash
-			claims["azp"] = clientID
+			claims[rfc7519.ClaimAtHash] = atHash
+			claims[rfc7519.ClaimAzp] = clientID
 		}
 	}
 
@@ -123,35 +114,17 @@ func (t *TokenIssuer) IssueIDToken(
 	if code != "" {
 		cHash, err := idtoken.ComputeHash(code, alg)
 		if err == nil && cHash != "" {
-			claims["c_hash"] = cHash
-			claims["azp"] = clientID
+			claims[rfc7519.ClaimCHash] = cHash
+			claims[rfc7519.ClaimAzp] = clientID
 		}
 	}
 
-	claimsJSON, err := json.Marshal(claims)
-	if err != nil {
-		return "", fmt.Errorf("failed to marshal ID token claims: %w", err)
-	}
-
-	// 3. Encode header and claims
-	encodedHeader := base64.RawURLEncoding.EncodeToString(headerJSON)
-	encodedClaims := base64.RawURLEncoding.EncodeToString(claimsJSON)
-	signingInput := encodedHeader + "." + encodedClaims
-
-	// 4. Sign using RSA-SHA256 (RS256)
-	hasher := sha256.New()
-	hasher.Write([]byte(signingInput))
-	digest := hasher.Sum(nil)
-
-	signature, err := rsa.SignPKCS1v15(rand.Reader, t.keyService.ActivePrivateKey(), crypto.SHA256, digest)
+	// 3. Sign compact JWS via gorfc/rfc7519
+	token, err := rfc7519.Sign(t.keyService.ActivePrivateKey(), header, claims)
 	if err != nil {
 		return "", fmt.Errorf("failed to sign ID token: %w", err)
 	}
-
-	encodedSignature := base64.RawURLEncoding.EncodeToString(signature)
-
-	// 5. Assemble compact JWS
-	return signingInput + "." + encodedSignature, nil
+	return token, nil
 }
 
 // IssueToken issues an OAuth 2.0 access token response, satisfying oauth/grant.TokenIssuer.
@@ -165,7 +138,7 @@ func (t *TokenIssuer) IssueToken(ctx context.Context, req rfc6749.TokenRequest, 
 
 	return &rfc6749.TokenResponse{
 		AccessToken: accessToken,
-		TokenType:   "Bearer",
+		TokenType:   rfc6749.TokenTypeBearer,
 		ExpiresIn:   int64(t.defaultExpiry.Seconds()),
 		Scope:       req.Scope,
 	}, nil
