@@ -10,6 +10,7 @@ import (
 	"github.com/davfer/gorfc/oauth/client"
 	oauthAuthz "github.com/davfer/gorfc/oauth/authorize"
 	oauthToken "github.com/davfer/gorfc/oauth/token"
+	"github.com/davfer/gorfc/rfc6749"
 
 	"github.com/davfer/forrellat/internal/domain"
 	"github.com/davfer/forrellat/internal/repository"
@@ -129,8 +130,8 @@ func (s *ClientService) GetClient(ctx context.Context, clientID string) (client.
 func (s *ClientService) AuthenticateClient(ctx context.Context, r *http.Request) (client.Client, error) {
 	clientID, clientSecret, ok := r.BasicAuth()
 	if !ok {
-		clientID = r.FormValue("client_id")
-		clientSecret = r.FormValue("client_secret")
+		clientID = r.FormValue(rfc6749.ParamClientID)
+		clientSecret = r.FormValue(rfc6749.ParamClientSecret)
 	}
 
 	if clientID == "" {

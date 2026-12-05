@@ -78,7 +78,7 @@ Designed to strictly decouple **interactive credential collection and verificati
 | **Password** | `StepNamePassword` (`"Password"`) | `password`, `pass` | `pwd_verified: true` | `[rfc8176.AMRPwd]` (`["pwd"]`) |
 | **2FA / TOTP** | `StepName2FA` (`"2FA"`) | `code`, `otp`, `totp` | `2fa_verified: true` | `[rfc8176.AMRMfa, rfc8176.AMROtp]` (`["mfa", "otp"]`) |
 | **WebAuthn** *(Auth)* | `StepNameWebAuthn` (`"WebAuthn"`) | `assertion`, `passkey`, `credential` | `webauthn_verified: true` | `[rfc8176.AMRUser, rfc8176.AMRHwk]` (`["user", "hwk"]`) |
-| **WebAuthn** *(Pairing)* | `StepNameWebAuthn` (`"WebAuthn"`) | `assertion`, `skip: true` *(if optional)* | `webauthn_paired: true` | — *(Post-auth enrollment)* |
+| **WebAuthn** *(Pairing)* | `StepNameWebAuthn` (`"WebAuthn"`) | `assertion`, `passkey`, `credential`, `registration`, `skip: true` *(if optional)* | `webauthn_paired: true` | — *(Post-auth enrollment)* |
 
 ---
 
@@ -93,7 +93,8 @@ gauss/
 ├── step_username.go  # StepNameUsername: Identifier collection, normalization & UserLookup
 ├── step_password.go  # StepNamePassword: Password verification with rfc8176.AMRPwd
 ├── step_twofa.go     # StepName2FA: TOTP/OTP verification with rfc8176.AMRMfa & rfc8176.AMROtp
-├── step_webauthn.go  # StepNameWebAuthn: FIDO2/Passkey authentication & optional pairing
+├── step_webauthn.go  # StepNameWebAuthn: FIDO2/Passkey authentication (WebAuthnVerifier) & pairing (WebAuthnRegistrar)
+├── webauthn/         # Storage-agnostic FIDO2/Passkey Provider (go-webauthn) + CredentialStore interface & MemoryStore
 ├── proto.go          # Re-exports of gRPC / Protocol Buffer message types
 ├── external.proto    # Authoritative protobuf definition for cross-service authentication
 ├── api/proto/        # protoc-generated Go & gRPC bindings for ExternalProvider

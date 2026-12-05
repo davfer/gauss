@@ -275,3 +275,97 @@ func TestCustomVerifierFailures(t *testing.T) {
 		t.Errorf("expected failed status, got %s", pwdStep.Status().State())
 	}
 }
+
+func TestBasicDecider_Phase4_WebAuthnRegistrarPairing(t *testing.T) {
+	ctx := context.Background()
+	decider := gauss.NewBasicDecider()
+	decider.Policy.PromptWebAuthnPairing = func(ctx context.Context, ident gauss.IdentInfo) bool {
+		return true
+	}
+
+	var capturedLabel string
+	var capturedCred map[string]any
+	decider.WebAuthnRegistrar = gauss.WebAuthnRegistrarFunc(
+		func(ctx context.Context, ident gauss.IdentInfo, credential map[string]any, label string) error {
+			capturedCred = credential
+			capturedLabel = label
+			return nil
+		},
+	)
+
+	pwdStep := gauss.NewPasswordStep(nil)
+	ident := gauss.IdentInfo{
+		ID:             "sess_pair",
+		User:           "alice",
+		CompletedSteps: []string{gauss.StepNameUsername},
+	}
+	if err := pwdStep.Submit(ctx, ident, map[string]any{"password": "secret"}); err != nil {
+		t.Fatalf("password submit failed: %v", err)
+	}
+	ident = ident.AddCompletedStep(gauss.StepNamePassword)
+
+	steps, err := decider.Decide(ctx, pwdStep, ident)
+	if err != nil {
+		t.Fatalf("Decide failed: %v", err)
+	}
+	if len(steps) != 1 || steps[0].Name() != gauss.StepNameWebAuthn {
+		t.Fatalf("expected WebAuthn pairing step, got %+v", steps)
+	}
+
+	waStep := steps[0].(*gauss.WebAuthnStep)
+	if waStep.Mode() != gauss.WebAuthnModePairing || !waStep.IsOptional() {
+		t.Fatalf("expected optional pairing step, got mode=%s optional=%v", waStep.Mode(), waStep.IsOptional())
+	}
+
+	// Empty submission without skip=true must fail rather than falsely pairing
+	if err := waStep.Submit(ctx, ident, map[string]any{}); !errors.Is(err, gauss.ErrWebAuthnAssertionRequired) {
+		t.Fatalf("expected ErrWebAuthnAssertionRequired on empty payload, got %v", err)
+	}
+
+	// Submit valid registration attestation using "registration" alias
+	err = waStep.Submit(ctx, ident, map[string]any{
+		"registration": map[string]any{"id": "new_cred_1"},
+		"label":        "YubiKey 5",
+	})
+	if err != nil {
+		t.Fatalf("pairing submit failed: %v", err)
+	}
+	if !waStep.Status().IsFulfilled() {
+		t.Fatalf("expected fulfilled status, got %s", waStep.Status().State())
+	}
+	if capturedLabel != "YubiKey 5" || capturedCred["id"] != "new_cred_1" {
+		t.Fatalf("unexpected registrar arguments: label=%q cred=%v", capturedLabel, capturedCred)
+	}
+	if waStep.SuccessfulClaims()["webauthn_paired"] != true {
+		t.Fatalf("expected webauthn_paired=true claim, got %v", waStep.SuccessfulClaims())
+	}
+
+	// Registrar failure propagates and sets FailedStatus
+	regErr := errors.New("attestation rejected")
+	failingStep := gauss.NewWebAuthnStep(gauss.WebAuthnModePairing, true, nil).
+		WithRegistrar(gauss.WebAuthnRegistrarFunc(func(context.Context, gauss.IdentInfo, map[string]any, string) error {
+			return regErr
+		}))
+	if err := failingStep.Submit(ctx, ident, map[string]any{"credential": map[string]any{"id": "bad"}}); !errors.Is(err, regErr) {
+		t.Fatalf("expected registrar error %v, got %v", regErr, err)
+	}
+	if failingStep.Status().State() != gauss.StepStateFailed {
+		t.Fatalf("expected failed status, got %s", failingStep.Status().State())
+	}
+
+	// Misconfigured pairing step with nil registrar (and nil verifier) must reject credential submission
+	nilRegStep := gauss.NewWebAuthnPairingStep(true, nil)
+	if err := nilRegStep.Submit(ctx, ident, map[string]any{"credential": map[string]any{"id": "unverified"}}); !errors.Is(err, gauss.ErrWebAuthnRegistrarRequired) {
+		t.Fatalf("expected ErrWebAuthnRegistrarRequired for nil registrar, got %v", err)
+	}
+	if nilRegStep.Status().State() != gauss.StepStateFailed {
+		t.Fatalf("expected failed status for nil registrar, got %s", nilRegStep.Status().State())
+	}
+	// Skipping an optional pairing step with nil registrar is still permitted
+	if err := nilRegStep.Submit(ctx, ident, map[string]any{"skip": true}); err != nil {
+		t.Fatalf("expected skip to succeed on optional pairing step, got %v", err)
+	}
+	if nilRegStep.Status().State() != gauss.StepStateSkipped {
+		t.Fatalf("expected skipped status, got %s", nilRegStep.Status().State())
+	}
+}

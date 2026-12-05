@@ -27,10 +27,11 @@ type BasicDecider struct {
 	Policy DeciderPolicy
 
 	// Pluggable verifiers
-	UserLookup       UserLookup
-	PasswordVerifier PasswordVerifier
-	TwoFAVerifier    TwoFAVerifier
-	WebAuthnVerifier WebAuthnVerifier
+	UserLookup        UserLookup
+	PasswordVerifier  PasswordVerifier
+	TwoFAVerifier     TwoFAVerifier
+	WebAuthnVerifier  WebAuthnVerifier
+	WebAuthnRegistrar WebAuthnRegistrar
 
 	// Custom step handlers for open-closed extensibility
 	customHandlers map[string]StepHandlerFunc
@@ -169,6 +170,11 @@ func (d *BasicDecider) handlePostAuthPhase(ctx context.Context, identInfo IdentI
 	if d.Policy.PromptWebAuthnPairing != nil && d.Policy.PromptWebAuthnPairing(ctx, identInfo) {
 		if !identInfo.HasCompleted(StepNameWebAuthn) {
 			// Offer optional WebAuthn pairing step
+			if d.WebAuthnRegistrar != nil {
+				return []AuthStep{
+					NewWebAuthnPairingStep(true, d.WebAuthnRegistrar),
+				}, nil
+			}
 			return []AuthStep{
 				NewWebAuthnStep(WebAuthnModePairing, true, d.WebAuthnVerifier),
 			}, nil

@@ -45,7 +45,8 @@ gauss/
 ├── step_username.go  # StepNameUsername: Identifier collection & normalization
 ├── step_password.go  # StepNamePassword: Password verification with rfc8176.AMRPwd
 ├── step_twofa.go     # StepName2FA: TOTP/OTP verification with rfc8176.AMRMfa & rfc8176.AMROtp
-├── step_webauthn.go  # StepNameWebAuthn: FIDO2/Passkey authentication & optional pairing
+├── step_webauthn.go  # StepNameWebAuthn: FIDO2/Passkey authentication (WebAuthnVerifier) & pairing (WebAuthnRegistrar)
+├── webauthn/         # Storage-agnostic FIDO2/Passkey Provider (go-webauthn) + CredentialStore interface & MemoryStore
 ├── proto.go          # Re-exports of gRPC / Protocol Buffer message types
 ├── external.proto    # Authoritative protobuf definition for cross-service authentication
 └── api/proto/        # protoc-generated Go bindings for external gRPC transport

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,9 +14,20 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.buf.Write(p)
+}
+
 func TestTelemetry_FullLifecycle(t *testing.T) {
 	ctx := context.Background()
-	var buf bytes.Buffer
+	var buf syncBuffer
 
 	cfg := telemetry.Config{
 		Enabled:     true,
