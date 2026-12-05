@@ -352,4 +352,20 @@ func TestBasicDecider_Phase4_WebAuthnRegistrarPairing(t *testing.T) {
 	if failingStep.Status().State() != gauss.StepStateFailed {
 		t.Fatalf("expected failed status, got %s", failingStep.Status().State())
 	}
+
+	// Misconfigured pairing step with nil registrar (and nil verifier) must reject credential submission
+	nilRegStep := gauss.NewWebAuthnPairingStep(true, nil)
+	if err := nilRegStep.Submit(ctx, ident, map[string]any{"credential": map[string]any{"id": "unverified"}}); !errors.Is(err, gauss.ErrWebAuthnRegistrarRequired) {
+		t.Fatalf("expected ErrWebAuthnRegistrarRequired for nil registrar, got %v", err)
+	}
+	if nilRegStep.Status().State() != gauss.StepStateFailed {
+		t.Fatalf("expected failed status for nil registrar, got %s", nilRegStep.Status().State())
+	}
+	// Skipping an optional pairing step with nil registrar is still permitted
+	if err := nilRegStep.Submit(ctx, ident, map[string]any{"skip": true}); err != nil {
+		t.Fatalf("expected skip to succeed on optional pairing step, got %v", err)
+	}
+	if nilRegStep.Status().State() != gauss.StepStateSkipped {
+		t.Fatalf("expected skipped status, got %s", nilRegStep.Status().State())
+	}
 }

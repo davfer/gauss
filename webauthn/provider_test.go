@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -52,6 +53,11 @@ func newVirtualAuthenticator(t *testing.T, rpID, origin string) *virtualAuthenti
 
 func (v *virtualAuthenticator) makeAttestation(t *testing.T, challengeB64 string, userHandle []byte) map[string]any {
 	t.Helper()
+	return v.makeAttestationWithFlags(t, challengeB64, userHandle, 0x01|0x04|0x40) // UP | UV | AT
+}
+
+func (v *virtualAuthenticator) makeAttestationWithFlags(t *testing.T, challengeB64 string, userHandle []byte, flags byte) map[string]any {
+	t.Helper()
 	v.userHandle = append([]byte(nil), userHandle...)
 
 	clientDataJSON, err := json.Marshal(map[string]any{
@@ -86,7 +92,7 @@ func (v *virtualAuthenticator) makeAttestation(t *testing.T, challengeB64 string
 
 	authData := make([]byte, 0, 32+1+4+16+2+len(v.credID)+len(cosePub))
 	authData = append(authData, rpHash[:]...)
-	authData = append(authData, 0x01|0x04|0x40) // UP | UV | AT
+	authData = append(authData, flags)
 	var sc [4]byte
 	binary.BigEndian.PutUint32(sc[:], v.signCount)
 	authData = append(authData, sc[:]...)
@@ -120,6 +126,11 @@ func (v *virtualAuthenticator) makeAttestation(t *testing.T, challengeB64 string
 func (v *virtualAuthenticator) makeAssertion(t *testing.T, challengeB64 string) map[string]any {
 	t.Helper()
 	v.signCount++
+	return v.makeAssertionWithOptions(t, challengeB64, v.signCount, 0x01|0x04) // UP | UV
+}
+
+func (v *virtualAuthenticator) makeAssertionWithOptions(t *testing.T, challengeB64 string, signCount uint32, flags byte) map[string]any {
+	t.Helper()
 
 	clientDataJSON, err := json.Marshal(map[string]any{
 		"type":      "webauthn.get",
@@ -133,9 +144,9 @@ func (v *virtualAuthenticator) makeAssertion(t *testing.T, challengeB64 string) 
 	rpHash := sha256.Sum256([]byte(v.rpID))
 	authData := make([]byte, 0, 37)
 	authData = append(authData, rpHash[:]...)
-	authData = append(authData, 0x01|0x04) // UP | UV
+	authData = append(authData, flags)
 	var sc [4]byte
-	binary.BigEndian.PutUint32(sc[:], v.signCount)
+	binary.BigEndian.PutUint32(sc[:], signCount)
 	authData = append(authData, sc[:]...)
 
 	clientHash := sha256.Sum256(clientDataJSON)
@@ -360,6 +371,18 @@ func TestResolveRP_RespectsExplicitOriginsAndDefaults(t *testing.T) {
 		t.Fatalf("expected default localhost origins to be populated, got %v", defaultOrigins)
 	}
 
+	// Explicit RPOrigins with IssuerURI must NOT silently trust IssuerURI's origin
+	rpIDExplicit, originsExplicit := webauthn.ResolveRP(webauthn.Config{
+		IssuerURI: "https://issuer.example.com",
+		RPOrigins: []string{"https://login.example.com/"},
+	})
+	if rpIDExplicit != "issuer.example.com" {
+		t.Fatalf("expected rpID derived from IssuerURI 'issuer.example.com', got %q", rpIDExplicit)
+	}
+	if len(originsExplicit) != 1 || originsExplicit[0] != "https://login.example.com" {
+		t.Fatalf("expected ONLY explicit origin ['https://login.example.com'], got %v", originsExplicit)
+	}
+
 	// Non-localhost domain without explicit RPOrigins defaults to https://<rpID>
 	rpID2, origins2 := webauthn.ResolveRP(webauthn.Config{
 		RPID: "auth.example.org",
@@ -483,5 +506,250 @@ func TestProvider_SecurityAndEdgeCases(t *testing.T) {
 	}
 	if err := store.AddCredential(ctx, "bob", webauthn.CredentialRecord{ID: []byte("cred-immutable-id")}); !errors.Is(err, webauthn.ErrCredentialAlreadyExists) {
 		t.Fatalf("expected ErrCredentialAlreadyExists on duplicate credential, got %v", err)
+	}
+}
+
+type hookedStore struct {
+	*webauthn.MemoryStore
+	onUpdateUsage    func(ctx context.Context, subject string, cred webauthn.CredentialRecord) error
+	onBeforeFindCred func()
+	onBeforeSetUH    func()
+}
+
+func (h *hookedStore) FindUserByCredential(ctx context.Context, credentialID, userHandle []byte) (*webauthn.UserRecord, error) {
+	if h.onBeforeFindCred != nil {
+		h.onBeforeFindCred()
+	}
+	return h.MemoryStore.FindUserByCredential(ctx, credentialID, userHandle)
+}
+
+func (h *hookedStore) SetUserHandle(ctx context.Context, subject string, userHandle []byte) ([]byte, error) {
+	if h.onBeforeSetUH != nil {
+		h.onBeforeSetUH()
+	}
+	return h.MemoryStore.SetUserHandle(ctx, subject, userHandle)
+}
+
+func (h *hookedStore) UpdateCredentialUsage(ctx context.Context, subject string, cred webauthn.CredentialRecord) error {
+	if h.onUpdateUsage != nil {
+		return h.onUpdateUsage(ctx, subject, cred)
+	}
+	return h.MemoryStore.UpdateCredentialUsage(ctx, subject, cred)
+}
+
+func TestProvider_PropagatesCredentialUsagePersistenceError(t *testing.T) {
+	ctx := context.Background()
+	base := webauthn.NewMemoryStore()
+	base.PutUser(webauthn.UserRecord{Subject: "alice", Username: "alice"})
+
+	persistErr := errors.New("database write unavailable")
+	failWrites := false
+	store := &hookedStore{
+		MemoryStore: base,
+		onUpdateUsage: func(ctx context.Context, subject string, cred webauthn.CredentialRecord) error {
+			if failWrites {
+				return persistErr
+			}
+			return base.UpdateCredentialUsage(ctx, subject, cred)
+		},
+	}
+
+	provider, err := webauthn.NewProvider(webauthn.Config{IssuerURI: "https://auth.example.com"}, store)
+	if err != nil {
+		t.Fatalf("NewProvider failed: %v", err)
+	}
+
+	authDev := newVirtualAuthenticator(t, "auth.example.com", "https://auth.example.com")
+	regOpts, _ := provider.BeginRegistration(ctx, "reg-1", "alice")
+	chReg, _ := regOpts["challenge"].(string)
+	uMap, _ := regOpts["user"].(map[string]any)
+	uh, _ := base64.RawURLEncoding.DecodeString(uMap["id"].(string))
+	rawAtt, _ := json.Marshal(authDev.makeAttestation(t, chReg, uh))
+	if _, err := provider.FinishRegistration(ctx, "reg-1", "alice", rawAtt, "Key"); err != nil {
+		t.Fatalf("FinishRegistration failed: %v", err)
+	}
+
+	failWrites = true
+	loginOpts, _ := provider.BeginDiscoverableLogin("login-fail")
+	assertion := authDev.makeAssertion(t, loginOpts["challenge"].(string))
+	_, valid, err := provider.VerifyAssertion(ctx, gauss.IdentInfo{ID: "login-fail"}, assertion)
+	if valid || !errors.Is(err, persistErr) {
+		t.Fatalf("expected persistence error %v with valid=false, got valid=%v err=%v", persistErr, valid, err)
+	}
+}
+
+func TestProvider_PersistsAndRestoresStickyCloneWarning(t *testing.T) {
+	ctx := context.Background()
+	store := webauthn.NewMemoryStore()
+	store.PutUser(webauthn.UserRecord{Subject: "alice", Username: "alice"})
+
+	provider, err := webauthn.NewProvider(webauthn.Config{IssuerURI: "https://auth.example.com"}, store)
+	if err != nil {
+		t.Fatalf("NewProvider failed: %v", err)
+	}
+
+	authDev := newVirtualAuthenticator(t, "auth.example.com", "https://auth.example.com")
+	regOpts, _ := provider.BeginRegistration(ctx, "reg-sticky", "alice")
+	chReg, _ := regOpts["challenge"].(string)
+	uMap, _ := regOpts["user"].(map[string]any)
+	uh, _ := base64.RawURLEncoding.DecodeString(uMap["id"].(string))
+	rawAtt, _ := json.Marshal(authDev.makeAttestationWithFlags(t, chReg, uh, 0x01|0x04|0x08|0x10|0x40)) // UP|UV|BE|BS|AT
+	if _, err := provider.FinishRegistration(ctx, "reg-sticky", "alice", rawAtt, "Synced Key"); err != nil {
+		t.Fatalf("FinishRegistration failed: %v", err)
+	}
+
+	// 1. First login advances stored SignCount to 2
+	opts1, _ := provider.BeginDiscoverableLogin("l1")
+	a1 := authDev.makeAssertionWithOptions(t, opts1["challenge"].(string), 2, 0x01|0x04|0x08|0x10) // UP|UV|BE|BS
+	if _, valid, err := provider.VerifyAssertion(ctx, gauss.IdentInfo{ID: "l1"}, a1); err != nil || !valid {
+		t.Fatalf("first login failed: valid=%v err=%v", valid, err)
+	}
+
+	// 2. Backed-up login with rolled-back SignCount=1 triggers CloneWarning=true, allowed because BackupState=true
+	opts2, _ := provider.BeginDiscoverableLogin("l2")
+	a2 := authDev.makeAssertionWithOptions(t, opts2["challenge"].(string), 1, 0x01|0x04|0x08|0x10) // UP|UV|BE|BS
+	if _, valid, err := provider.VerifyAssertion(ctx, gauss.IdentInfo{ID: "l2"}, a2); err != nil || !valid {
+		t.Fatalf("backed-up login with clone warning should succeed, got valid=%v err=%v", valid, err)
+	}
+
+	// Verify CloneWarning was persisted in store
+	uRec, _ := store.FindUserBySubject(ctx, "alice")
+	if !uRec.Credentials[0].CloneWarning {
+		t.Fatal("expected CloneWarning=true to be persisted on credential record")
+	}
+
+	// 3. Subsequent non-backed-up login (BE=1, BS=0) with an INCREASED counter (10 > 2) must still be rejected
+	opts3, _ := provider.BeginDiscoverableLogin("l3")
+	a3 := authDev.makeAssertionWithOptions(t, opts3["challenge"].(string), 10, 0x01|0x04|0x08) // UP|UV|BE (BS=0)
+	if _, valid, err := provider.VerifyAssertion(ctx, gauss.IdentInfo{ID: "l3"}, a3); valid || !errors.Is(err, webauthn.ErrCloneDetected) {
+		t.Fatalf("expected ErrCloneDetected from sticky CloneWarning, got valid=%v err=%v", valid, err)
+	}
+}
+
+func TestProvider_ConcurrentAssertionsWithSameSignCount_RejectsClone(t *testing.T) {
+	ctx := context.Background()
+	base := webauthn.NewMemoryStore()
+	base.PutUser(webauthn.UserRecord{Subject: "alice", Username: "alice"})
+
+	store := &hookedStore{
+		MemoryStore: base,
+		onBeforeFindCred: func() {
+			// Slow down lookup slightly to widen any race window if assertions were not serialized
+			time.Sleep(15 * time.Millisecond)
+		},
+	}
+
+	provider, err := webauthn.NewProvider(webauthn.Config{IssuerURI: "https://auth.example.com"}, store)
+	if err != nil {
+		t.Fatalf("NewProvider failed: %v", err)
+	}
+
+	authDev := newVirtualAuthenticator(t, "auth.example.com", "https://auth.example.com")
+	regOpts, _ := provider.BeginRegistration(ctx, "reg-conc", "alice")
+	uMap, _ := regOpts["user"].(map[string]any)
+	uh, _ := base64.RawURLEncoding.DecodeString(uMap["id"].(string))
+	rawAtt, _ := json.Marshal(authDev.makeAttestation(t, regOpts["challenge"].(string), uh))
+	if _, err := provider.FinishRegistration(ctx, "reg-conc", "alice", rawAtt, "HW Key"); err != nil {
+		t.Fatalf("FinishRegistration failed: %v", err)
+	}
+
+	// Two concurrent ceremonies for the same credential both asserting SignCount=1
+	optsA, _ := provider.BeginDiscoverableLogin("conc-a")
+	optsB, _ := provider.BeginDiscoverableLogin("conc-b")
+	assertA := authDev.makeAssertionWithOptions(t, optsA["challenge"].(string), 1, 0x01|0x04)
+	assertB := authDev.makeAssertionWithOptions(t, optsB["challenge"].(string), 1, 0x01|0x04)
+
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	start := make(chan struct{})
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		<-start
+		_, _, errs[0] = provider.VerifyAssertion(ctx, gauss.IdentInfo{ID: "conc-a"}, assertA)
+	}()
+	go func() {
+		defer wg.Done()
+		<-start
+		_, _, errs[1] = provider.VerifyAssertion(ctx, gauss.IdentInfo{ID: "conc-b"}, assertB)
+	}()
+	close(start)
+	wg.Wait()
+
+	var okCount, cloneCount int
+	for _, e := range errs {
+		if e == nil {
+			okCount++
+		} else if errors.Is(e, webauthn.ErrCloneDetected) {
+			cloneCount++
+		} else {
+			t.Fatalf("unexpected error in concurrent assertion test: %v", e)
+		}
+	}
+	if okCount != 1 || cloneCount != 1 {
+		t.Fatalf("expected exactly 1 success and 1 ErrCloneDetected, got ok=%d clone=%d (errs=%v)", okCount, cloneCount, errs)
+	}
+}
+
+func TestProvider_ConcurrentFirstRegistration_SharesCanonicalUserHandle(t *testing.T) {
+	ctx := context.Background()
+	base := webauthn.NewMemoryStore()
+	base.PutUser(webauthn.UserRecord{Subject: "alice", Username: "alice"})
+
+	// Force both concurrent BeginRegistration calls to observe empty UserHandle before either persists
+	var arrived sync.WaitGroup
+	arrived.Add(2)
+	release := make(chan struct{})
+	go func() {
+		arrived.Wait()
+		close(release)
+	}()
+
+	store := &hookedStore{
+		MemoryStore: base,
+		onBeforeSetUH: func() {
+			arrived.Done()
+			<-release
+		},
+	}
+
+	provider, err := webauthn.NewProvider(webauthn.Config{IssuerURI: "https://auth.example.com"}, store)
+	if err != nil {
+		t.Fatalf("NewProvider failed: %v", err)
+	}
+
+	opts := make([]map[string]any, 2)
+	errs := make([]error, 2)
+	var wg sync.WaitGroup
+	wg.Add(2)
+	for i := 0; i < 2; i++ {
+		idx := i
+		go func() {
+			defer wg.Done()
+			opts[idx], errs[idx] = provider.BeginRegistration(ctx, "reg-race-"+string(rune('a'+idx)), "alice")
+		}()
+	}
+	wg.Wait()
+
+	for i, e := range errs {
+		if e != nil {
+			t.Fatalf("BeginRegistration %d failed: %v", i, e)
+		}
+	}
+
+	handleA := opts[0]["user"].(map[string]any)["id"].(string)
+	handleB := opts[1]["user"].(map[string]any)["id"].(string)
+	if handleA == "" || handleA != handleB {
+		t.Fatalf("expected both concurrent ceremonies to receive the same canonical user handle, got %q vs %q", handleA, handleB)
+	}
+
+	// Both ceremonies can complete against the canonical handle
+	uhBytes, _ := base64.RawURLEncoding.DecodeString(handleA)
+	for i := 0; i < 2; i++ {
+		dev := newVirtualAuthenticator(t, "auth.example.com", "https://auth.example.com")
+		rawAtt, _ := json.Marshal(dev.makeAttestation(t, opts[i]["challenge"].(string), uhBytes))
+		if _, err := provider.FinishRegistration(ctx, "reg-race-"+string(rune('a'+i)), "alice", rawAtt, "Device"); err != nil {
+			t.Fatalf("FinishRegistration %d failed: %v", i, err)
+		}
 	}
 }

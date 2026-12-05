@@ -22,6 +22,7 @@ type CredentialRecord struct {
 	AttestationType string
 	AAGUID          []byte
 	SignCount       uint32
+	CloneWarning    bool
 	Transports      []string
 	BackupEligible  bool
 	BackupState     bool
@@ -112,15 +113,20 @@ type CredentialStore interface {
 	// Returns (nil, nil) if no matching credential is registered.
 	FindUserByCredential(ctx context.Context, credentialID, userHandle []byte) (*UserRecord, error)
 
-	// SetUserHandle persists an opaque, random WebAuthn user handle for the given subject.
-	SetUserHandle(ctx context.Context, subject string, userHandle []byte) error
+	// SetUserHandle atomically persists userHandle for subject only if no user handle
+	// is currently set, and returns the canonical stored user handle.
+	// If a handle was already initialized concurrently, implementations MUST keep
+	// the existing handle and return it without overwriting it.
+	SetUserHandle(ctx context.Context, subject string, userHandle []byte) ([]byte, error)
 
 	// AddCredential appends a newly verified passkey credential to the user's record.
 	// Implementations SHOULD return ErrCredentialAlreadyExists on duplicate credential IDs.
 	AddCredential(ctx context.Context, subject string, cred CredentialRecord) error
 
-	// UpdateCredentialUsage updates SignCount, BackupEligible, BackupState, and LastUsedAt
+	// UpdateCredentialUsage updates SignCount, CloneWarning, BackupEligible, BackupState, and LastUsedAt
 	// after a successful assertion verification.
+	// Implementations SHOULD enforce atomic monotonic SignCount progression and return ErrCloneDetected
+	// if a concurrent update already advanced the counter for a non-backed-up credential.
 	UpdateCredentialUsage(ctx context.Context, subject string, cred CredentialRecord) error
 
 	// DeleteCredential removes a credential by raw ID and reports whether one was deleted.
@@ -194,15 +200,17 @@ func (m *MemoryStore) FindUserByCredential(_ context.Context, credentialID, user
 	return nil, nil
 }
 
-func (m *MemoryStore) SetUserHandle(_ context.Context, subject string, userHandle []byte) error {
+func (m *MemoryStore) SetUserHandle(_ context.Context, subject string, userHandle []byte) ([]byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	u, ok := m.lookupLocked(subject)
 	if !ok {
-		return ErrUserNotFound
+		return nil, ErrUserNotFound
 	}
-	u.UserHandle = append([]byte(nil), userHandle...)
-	return nil
+	if len(u.UserHandle) == 0 {
+		u.UserHandle = append([]byte(nil), userHandle...)
+	}
+	return append([]byte(nil), u.UserHandle...), nil
 }
 
 func (m *MemoryStore) AddCredential(_ context.Context, subject string, cred CredentialRecord) error {
@@ -230,12 +238,23 @@ func (m *MemoryStore) UpdateCredentialUsage(_ context.Context, subject string, c
 	}
 	for i := range u.Credentials {
 		if bytes.Equal(u.Credentials[i].ID, cred.ID) {
-			u.Credentials[i].SignCount = cred.SignCount
-			u.Credentials[i].BackupEligible = cred.BackupEligible
-			u.Credentials[i].BackupState = cred.BackupState
+			existing := &u.Credentials[i]
+			if (cred.SignCount != 0 || existing.SignCount != 0) && cred.SignCount <= existing.SignCount {
+				existing.CloneWarning = true
+				if !cred.BackupState {
+					return ErrCloneDetected
+				}
+			} else {
+				existing.SignCount = cred.SignCount
+			}
+			if cred.CloneWarning {
+				existing.CloneWarning = true
+			}
+			existing.BackupEligible = cred.BackupEligible
+			existing.BackupState = cred.BackupState
 			if cred.LastUsedAt != nil {
 				t := *cred.LastUsedAt
-				u.Credentials[i].LastUsedAt = &t
+				existing.LastUsedAt = &t
 			}
 			return nil
 		}

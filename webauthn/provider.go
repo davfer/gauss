@@ -77,6 +77,11 @@ type regEntry struct {
 	expiresAt time.Time
 }
 
+type credLockEntry struct {
+	mu   sync.Mutex
+	refs int
+}
+
 // Provider manages FIDO2 / WebAuthn passkey login and registration ceremonies
 // on top of an arbitrary CredentialStore.
 // It directly implements both gauss.WebAuthnVerifier and gauss.WebAuthnRegistrar.
@@ -91,6 +96,7 @@ type Provider struct {
 	mu            sync.Mutex
 	loginSessions map[string]*loginEntry
 	regSessions   map[string]*regEntry
+	credLocks     map[string]*credLockEntry
 }
 
 // Compile-time assertions that Provider satisfies both Gauss WebAuthn interfaces.
@@ -120,6 +126,7 @@ func NewProvider(cfg Config, store CredentialStore) (*Provider, error) {
 		nowFunc:        time.Now,
 		loginSessions:  make(map[string]*loginEntry),
 		regSessions:    make(map[string]*regEntry),
+		credLocks:      make(map[string]*credLockEntry),
 	}
 
 	if cfg.Enabled != nil && !*cfg.Enabled {
@@ -182,17 +189,20 @@ func ResolveRP(cfg Config) (string, []string) {
 	for _, o := range cfg.RPOrigins {
 		addOrigin(o)
 	}
-	if issuerOrigin != "" {
-		addOrigin(issuerOrigin)
-	}
-	if rpID != "" {
-		if strings.EqualFold(rpID, "localhost") && len(cfg.RPOrigins) == 0 {
-			addOrigin("http://localhost:3000")
-			addOrigin("http://localhost:5173")
-			addOrigin("http://localhost:8080")
-			addOrigin("https://localhost")
-		} else if len(origins) == 0 {
-			addOrigin("https://" + rpID)
+	// Only derive origins automatically when no explicit RPOrigins allowlist was configured.
+	if len(origins) == 0 {
+		if issuerOrigin != "" {
+			addOrigin(issuerOrigin)
+		}
+		if rpID != "" {
+			if strings.EqualFold(rpID, "localhost") {
+				addOrigin("http://localhost:3000")
+				addOrigin("http://localhost:5173")
+				addOrigin("http://localhost:8080")
+				addOrigin("https://localhost")
+			} else if len(origins) == 0 {
+				addOrigin("https://" + rpID)
+			}
 		}
 	}
 
@@ -259,6 +269,11 @@ func (p *Provider) VerifyAssertion(ctx context.Context, ident gauss.IdentInfo, a
 		return "", false, fmt.Errorf("webauthn: parse assertion: %w", err)
 	}
 
+	// Serialize verification and sign-count persistence per credential ID so
+	// concurrent assertions cannot observe the same stale counter snapshot.
+	unlockCred := p.lockCredential(parsedAssertion.RawID)
+	defer unlockCred()
+
 	var matchedUser *UserRecord
 	handler := func(rawID, userHandle []byte) (gowa.User, error) {
 		u, findErr := p.store.FindUserByCredential(ctx, rawID, userHandle)
@@ -287,13 +302,16 @@ func (p *Provider) VerifyAssertion(ctx context.Context, ident gauss.IdentInfo, a
 
 	now := p.nowFunc().UTC()
 	subject := effectiveSubject(matchedUser, "")
-	_ = p.store.UpdateCredentialUsage(ctx, subject, CredentialRecord{
+	if err := p.store.UpdateCredentialUsage(ctx, subject, CredentialRecord{
 		ID:             append([]byte(nil), cred.ID...),
 		SignCount:      cred.Authenticator.SignCount,
+		CloneWarning:   cred.Authenticator.CloneWarning,
 		BackupEligible: cred.Flags.BackupEligible,
 		BackupState:    cred.Flags.BackupState,
 		LastUsedAt:     &now,
-	})
+	}); err != nil {
+		return "", false, fmt.Errorf("webauthn: persist credential usage: %w", err)
+	}
 
 	username := matchedUser.Username
 	if username == "" {
@@ -329,10 +347,14 @@ func (p *Provider) BeginRegistration(ctx context.Context, sessionKey, subject st
 		if _, err := rand.Read(handle); err != nil {
 			return nil, fmt.Errorf("webauthn: generate user handle: %w", err)
 		}
-		if err := p.store.SetUserHandle(ctx, resolvedSubject, handle); err != nil {
+		canonical, err := p.store.SetUserHandle(ctx, resolvedSubject, handle)
+		if err != nil {
 			return nil, fmt.Errorf("webauthn: persist user handle: %w", err)
 		}
-		user.UserHandle = handle
+		if len(canonical) == 0 {
+			return nil, errors.New("webauthn: credential store returned empty user handle")
+		}
+		user.UserHandle = canonical
 	}
 
 	waUser := &userAdapter{user: user}
@@ -505,6 +527,32 @@ func (p *Provider) DeleteCredential(ctx context.Context, subject, encodedCredent
 	return p.store.DeleteCredential(ctx, subject, rawID)
 }
 
+func (p *Provider) lockCredential(rawID []byte) func() {
+	key := string(rawID)
+	p.mu.Lock()
+	if p.credLocks == nil {
+		p.credLocks = make(map[string]*credLockEntry)
+	}
+	entry, ok := p.credLocks[key]
+	if !ok {
+		entry = &credLockEntry{}
+		p.credLocks[key] = entry
+	}
+	entry.refs++
+	p.mu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		p.mu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(p.credLocks, key)
+		}
+		p.mu.Unlock()
+	}
+}
+
 func (p *Provider) consumeLoginSession(sessionKey string) (gowa.SessionData, bool) {
 	now := p.nowFunc()
 	p.mu.Lock()
@@ -633,8 +681,9 @@ func (u *userAdapter) WebAuthnCredentials() []gowa.Credential {
 				BackupState:    c.BackupState,
 			},
 			Authenticator: gowa.Authenticator{
-				AAGUID:    append([]byte(nil), c.AAGUID...),
-				SignCount: c.SignCount,
+				AAGUID:       append([]byte(nil), c.AAGUID...),
+				SignCount:    c.SignCount,
+				CloneWarning: c.CloneWarning,
 			},
 		})
 	}

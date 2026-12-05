@@ -11,8 +11,9 @@ import (
 const StepNameWebAuthn = "WebAuthn"
 
 var (
-	ErrWebAuthnAssertionRequired = errors.New("webauthn assertion is required")
+	ErrWebAuthnAssertionRequired  = errors.New("webauthn assertion is required")
 	ErrWebAuthnVerificationFailed = errors.New("webauthn verification failed")
+	ErrWebAuthnRegistrarRequired  = errors.New("webauthn registrar is required for pairing")
 )
 
 // WebAuthnVerifier verifies FIDO2 / WebAuthn assertions during authentication.
@@ -126,15 +127,22 @@ func (s *WebAuthnStep) Submit(ctx context.Context, ident IdentInfo, input map[st
 		return err
 	}
 
-	if s.mode == WebAuthnModePairing && s.registrar != nil {
-		label, _ := input["label"].(string)
-		if err := s.registrar.VerifyRegistration(ctx, ident, assertion, label); err != nil {
+	if s.mode == WebAuthnModePairing {
+		if s.registrar != nil {
+			label, _ := input["label"].(string)
+			if err := s.registrar.VerifyRegistration(ctx, ident, assertion, label); err != nil {
+				s.SetStatus(FailedStatus(err))
+				return err
+			}
+			s.SetClaim("webauthn_paired", true)
+			s.SetStatus(FulfilledStatus())
+			return nil
+		}
+		if s.verifier == nil {
+			err := ErrWebAuthnRegistrarRequired
 			s.SetStatus(FailedStatus(err))
 			return err
 		}
-		s.SetClaim("webauthn_paired", true)
-		s.SetStatus(FulfilledStatus())
-		return nil
 	}
 
 	var resolvedUser string
